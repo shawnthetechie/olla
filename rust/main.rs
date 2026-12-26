@@ -24,8 +24,8 @@ use serde_json::json;
 use tokio::net::TcpListener;
 use tower::limit::GlobalConcurrencyLimitLayer;
 
-use config::{AccountStorage, Mode, Options};
-use store::{Edit, Store};
+use config::{AccountStorage, Mode, Options, Registration};
+use store::{Edit, Owner, Save, Store};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 type ApiResult<T> = std::result::Result<T, ApiError>;
@@ -34,6 +34,7 @@ type ApiResult<T> = std::result::Result<T, ApiError>;
 struct Server {
     db: Arc<Mutex<Store>>,
     mode: Mode,
+    registration: Registration,
     guests: config::Guests,
     account_storage: AccountStorage,
     secure: bool,
@@ -43,6 +44,11 @@ struct Server {
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let options = Options::parse();
+    if let Some(admin) = &options.admin {
+        let mut store = options.database()?.ok_or("Missing account database")?;
+        println!("{}", auth::issue_code(&mut store, admin)?);
+        return Ok(());
+    }
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, options.port)).await?;
     let port = listener.local_addr()?.port();
     let router = router(&options, port, options.database()?);
@@ -71,6 +77,7 @@ fn router(options: &Options, port: u16, store: Option<Store>) -> Router {
         let server = Server {
             db: Arc::new(Mutex::new(store)),
             mode,
+            registration: options.registration.unwrap_or_default(),
             guests,
             account_storage: options.account_storage.unwrap_or_default(),
             secure: options.origin.is_some(),
@@ -89,10 +96,17 @@ fn router(options: &Options, port: u16, store: Option<Store>) -> Router {
         }
         let mut public = Router::new().route("/api/session", get(auth::session));
         if mode == Mode::Accounts {
-            private = private.route("/api/logout", post(auth::logout));
+            private = private.merge(
+                Router::new()
+                    .route("/api/logout", post(auth::logout))
+                    .route("/api/logout-all", post(auth::logout_all))
+                    .route("/api/change-password", post(auth::change_password))
+                    .layer(DefaultBodyLimit::max(4096)),
+            );
             public = public
                 .route("/api/signup", post(auth::signup))
                 .route("/api/login", post(auth::login))
+                .route("/api/reset-password", post(auth::reset_password))
                 .layer(DefaultBodyLimit::max(4096));
         }
         let protected = private.route_layer(middleware::from_fn_with_state(
@@ -158,16 +172,18 @@ impl Server {
 
 async fn load(
     State(server): State<Server>,
-    Extension(owner): Extension<i64>,
+    Extension(owner): Extension<Owner>,
 ) -> ApiResult<Response> {
     server
-        .query(move |store| Ok(Json(store.read(owner, None)?.unwrap_or_default()).into_response()))
+        .query(move |store| {
+            Ok(Json(store.read(owner.id(), None)?.unwrap_or_default()).into_response())
+        })
         .await
 }
 
 async fn save(
     State(server): State<Server>,
-    Extension(owner): Extension<i64>,
+    Extension(owner): Extension<Owner>,
     input: std::result::Result<Json<Edit>, axum::extract::rejection::JsonRejection>,
 ) -> ApiResult<Response> {
     let Json(edit) = input.map_err(|rejection| {
@@ -194,33 +210,33 @@ async fn save(
             "Expected a workspace object",
         ));
     }
-    let revision = server
-        .query(move |store| store.save(owner, edit))
-        .await?
-        .ok_or(ApiError(
+    match server.query(move |store| store.save(owner, edit)).await? {
+        Save::Saved(revision) => Ok(Json(json!({"revision":revision})).into_response()),
+        Save::Conflict => Err(ApiError(
             StatusCode::CONFLICT,
             "A newer revision has already been saved",
-        ))?;
-    Ok(Json(json!({"revision":revision})).into_response())
+        )),
+        Save::Revoked => Err(auth::UNAUTHORIZED),
+    }
 }
 
 async fn history(
     State(server): State<Server>,
-    Extension(owner): Extension<i64>,
+    Extension(owner): Extension<Owner>,
 ) -> ApiResult<Response> {
-    let versions = server.query(move |store| store.history(owner)).await?;
+    let versions = server.query(move |store| store.history(owner.id())).await?;
     Ok(Json(json!({"versions":versions})).into_response())
 }
 
 async fn version(
     State(server): State<Server>,
-    Extension(owner): Extension<i64>,
+    Extension(owner): Extension<Owner>,
     Path(revision): Path<i64>,
 ) -> ApiResult<Response> {
     server
         .query(move |store| {
             Ok(store
-                .read(owner, Some(revision))?
+                .read(owner.id(), Some(revision))?
                 .map(|snapshot| Json(snapshot).into_response()))
         })
         .await?

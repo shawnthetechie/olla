@@ -1,4 +1,5 @@
 use super::*;
+mod admin;
 
 const ALICE: &str = "alice@example.org";
 const BOB: &str = "bob@example.org";
@@ -71,6 +72,9 @@ async fn stateless_modes_never_touch_disk_or_serve_saved_data() {
             get_request("/api/history/1"),
             signup(ALICE),
             account_action("/api/login", ALICE, PASSWORD),
+            account_action("/api/reset-password", ALICE, PASSWORD),
+            account_action("/api/change-password", ALICE, PASSWORD),
+            account_action("/api/logout-all", ALICE, PASSWORD),
         ] {
             assert!(send(&router, request).await.status().is_client_error());
         }
