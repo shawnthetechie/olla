@@ -2,6 +2,8 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, 
 import { Dynamic } from 'solid-js/web'
 import {
   Circle,
+  AlignStartVertical,
+  ListChecks,
   Diamond,
   Minus,
   ArrowUpRight,
@@ -60,6 +62,8 @@ import {
 } from '../geometry'
 import type { History } from './history'
 import Art, { palette, textSize } from './Art'
+import { arrange, units, prepareGuides, type Guide } from './alignment'
+import ArrangeMenu from './ArrangeMenu'
 import './canvas.css'
 
 type Tool = Kind | 'select' | 'hand' | 'eraser'
@@ -71,6 +75,8 @@ type Drag = {
   before: Board
   target?: Item
   points?: Point[]
+  align?: ReturnType<typeof prepareGuides>
+  pickOnTap?: string
   moved?: boolean
   camera: Camera
   add?: string[]
@@ -112,8 +118,10 @@ export default function Canvas(props: {
     props.sketch && (!items().length || !matchMedia('(max-width:660px)').matches) ? 'pen' : 'select',
   )
   const [menu, setMenu] = createSignal('')
+  const [multi, setMulti] = createSignal(false)
   const [selected, setSelected] = createSignal<string[]>([])
   const [camera, setCamera] = createSignal<Camera>(props.camera ?? { x: 0, y: 0, z: 1 })
+  const [guides, setGuides] = createSignal<Guide[]>([])
   const [area, setArea] = createSignal<Box>()
   const [dragging, setDragging] = createSignal(false)
   const [space, setSpace] = createSignal(false)
@@ -127,6 +135,7 @@ export default function Canvas(props: {
   const selectedIds = createMemo(() => new Set(selected()))
   const resolved = createMemo(() => resolveBoard(items()))
   const picks = createMemo(() => resolved().filter((b) => selectedIds().has(b.id)))
+  const selection = createMemo(() => (picks().length > 1 ? units(picks()) : []))
   const single = () => (picks().length === 1 ? picks()[0] : undefined)
   const frame = createMemo(() => bounds(picks()))
   const contents = createMemo(() => bounds(resolved()))
@@ -192,7 +201,14 @@ export default function Canvas(props: {
           : [...new Set([...prev, ...groupIds])],
     )
   }
+  function toggleMulti() {
+    setMenu('')
+    setTool('select')
+    setMulti(!multi())
+    tap.id = ''
+  }
   function choose(t: Tool) {
+    setMulti(false)
     setTool(t)
     setMenu('')
     select()
@@ -329,6 +345,11 @@ export default function Canvas(props: {
       drag = { ...base, kind: 'pan' }
       return
     }
+    // Defer toggling until pointer-up so a pan or pinch keeps the current selection.
+    if (multi()) {
+      drag = { ...base, kind: 'pan', pickOnTap: id }
+      return
+    }
     if (handle === 'scale' || handle === 'start' || handle === 'end') {
       drag = { ...base, kind: handle, target: single() }
       return
@@ -347,7 +368,11 @@ export default function Canvas(props: {
     if (t === 'select') {
       if (id) {
         if (!selectedIds().has(id) || e.shiftKey) select(id, e.shiftKey)
-        drag = { ...base, kind: 'move' }
+        drag = {
+          ...base,
+          kind: 'move',
+          align: props.sketch ? undefined : prepareGuides(items(), selectedIds()),
+        }
       } else {
         if (!e.shiftKey) select()
         drag = { ...base, kind: e.pointerType === 'touch' ? 'pan' : 'box', add: selected() }
@@ -393,16 +418,19 @@ export default function Canvas(props: {
     const p = world(now),
       dx = p.x - d.origin.x,
       dy = p.y - d.origin.y
-    if (!d.moved && dist(now, d.at) < 2) return
+    if (!d.moved && dist(now, d.at) < (d.pickOnTap ? 7 : 2)) return
     d.moved = true
     const b = d.target!
     switch (d.kind) {
       case 'pan':
         pan({ ...d.camera, x: d.camera.x + now.x - d.at.x, y: d.camera.y + now.y - d.at.y })
         break
-      case 'move':
-        history.preview(move(d.before, selectedIds(), dx, dy))
+      case 'move': {
+        const snap = !e.altKey && d.align ? d.align({ x: dx, y: dy }, 5 / camera().z) : undefined
+        if (d.align) setGuides(snap?.guides ?? [])
+        history.preview(move(d.before, selectedIds(), snap?.dx ?? dx, snap?.dy ?? dy))
         break
+      }
       case 'box': {
         const box = normalize({ ...d.origin, w: dx, h: dy })
         setArea(box)
@@ -465,6 +493,7 @@ export default function Canvas(props: {
     drag = undefined
     setDragging(false)
     setArea(undefined)
+    setGuides([])
     setPort(undefined)
   }
   let pendingItem: string | undefined
@@ -481,7 +510,12 @@ export default function Canvas(props: {
     drag = undefined
     setDragging(false)
     setArea(undefined)
+    setGuides([])
     setPort(undefined)
+    if (d.pickOnTap && !d.moved) {
+      select(d.pickOnTap, true)
+      return
+    }
     if (d.kind === 'create') {
       const b = d.target!
       if (b.kind === 'pen') {
@@ -690,6 +724,20 @@ export default function Canvas(props: {
             stroke-linejoin="round"
             pointer-events="none"
           />
+          <For each={guides()}>
+            {(guide) => (
+              <line
+                class="alignment-guide"
+                x1={guide.axis === 'x' ? guide.at : guide.from - 9 / z()}
+                x2={guide.axis === 'x' ? guide.at : guide.to + 9 / z()}
+                y1={guide.axis === 'y' ? guide.at : guide.from - 9 / z()}
+                y2={guide.axis === 'y' ? guide.at : guide.to + 9 / z()}
+                stroke="#dd4097"
+                stroke-width={1.15 / z()}
+                pointer-events="none"
+              />
+            )}
+          </For>
           <Show when={area()}>
             {(box) => (
               <rect
@@ -701,7 +749,26 @@ export default function Canvas(props: {
               />
             )}
           </Show>
-          <Show when={picks().length && !editing()}>
+          <Show when={multi()}>
+            <g pointer-events="none" stroke="#315efb" stroke-width={1.7 / z()} fill="#315efb10">
+              <For each={picks()}>
+                {(item) => {
+                  const box = normalize(item)
+                  const pad = 4 / z()
+                  return (
+                    <rect
+                      x={box.x - pad}
+                      y={box.y - pad}
+                      width={box.w + 2 * pad}
+                      height={box.h + 2 * pad}
+                      rx={pad}
+                    />
+                  )
+                }}
+              </For>
+            </g>
+          </Show>
+          <Show when={!multi() && picks().length && !editing()}>
             <g stroke="#315efb" stroke-width={1.6 / z()} fill="#fff">
               <Show when={!single() || !isLink(single()!)}>
                 <rect
@@ -760,7 +827,12 @@ export default function Canvas(props: {
           </Show>
         </g>
       </svg>
-      <Show when={overview() && !dragging()}>
+      <Show when={multi()}>
+        <div class="zoom-hint" role="status">
+          {picks().length ? picks().length + ' selected · Tap to add or remove' : 'Tap items to select them'}
+        </div>
+      </Show>
+      <Show when={!multi() && overview() && !dragging()}>
         <div class="zoom-hint">
           <ZoomIn size={15} />
           Tap an item to zoom in
@@ -834,8 +906,17 @@ export default function Canvas(props: {
           </For>
         </div>
       </Show>
-      <Show when={(floating() || tool() === 'pen') && !editing() && !dragging()}>
-        <div class="properties float" role="toolbar" aria-label="Style">
+      <Show
+        when={
+          (floating() || tool() === 'pen') && !editing() && !dragging() && (!multi() || picks().length > 1)
+        }
+      >
+        <div
+          class="properties float"
+          classList={{ 'multi-style': multi() }}
+          role="toolbar"
+          aria-label="Style"
+        >
           <For each={colors.slice(0, 9)}>
             {(c) => (
               <button
@@ -895,6 +976,24 @@ export default function Canvas(props: {
             </For>
           </Show>
           <Show when={floating()}>
+            <Show when={selection().length >= 2}>
+              <button
+                title="Align and distribute"
+                aria-label="Align and distribute"
+                onClick={() => toggle('arrange')}
+              >
+                <AlignStartVertical size={17} />
+              </button>
+              <Show when={menu() === 'arrange'}>
+                <ArrangeMenu
+                  count={selection().length}
+                  apply={(axis, position) => {
+                    history.commit(arrange(items(), selection(), axis, position))
+                    setMenu('')
+                  }}
+                />
+              </Show>
+            </Show>
             <Show when={picks().length > 1}>
               <button title="Group or ungroup" onClick={group}>
                 <Dynamic component={picks()[0].group ? Ungroup : Group} size={17} />
@@ -1036,7 +1135,16 @@ export default function Canvas(props: {
           <rect {...view()} fill="#315efb16" stroke="#315efb" stroke-width="8" />
         </svg>
       </Show>
-      <button aria-label="Keyboard shortcuts" class="float help-btn" onClick={props.onHelp}>
+      <button
+        aria-label="Select multiple"
+        title="Select multiple"
+        class="float help-btn touch-multi"
+        aria-pressed={multi()}
+        onClick={toggleMulti}
+      >
+        <ListChecks size={21} />
+      </button>
+      <button aria-label="Keyboard shortcuts" class="float help-btn keyboard-help" onClick={props.onHelp}>
         ?
       </button>
     </div>
