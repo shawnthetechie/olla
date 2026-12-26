@@ -1,0 +1,49 @@
+{
+  "name": "olla",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build && node scripts/notices.mjs --native",
+    "preview": "cargo run --release -- --open",
+    "test": "vitest run --environment node src tests",
+    "e2e": "playwright test",
+    "build:pages": "npm run check && vite build --mode pages --base ./ --outDir pages-dist && node scripts/notices.mjs",
+    "format:check": "prettier --check src tests e2e scripts *.ts",
+    "check:pages": "node scripts/check-pages.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource/caveat": "^6.0.0",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-link": "^3.35.3",
+    "@tiptap/extension-placeholder": "^3.35.3",
+    "@tiptap/extension-task-item": "^3.35.3",
+    "@tiptap/extension-task-list": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "lucide-solid": "^1.96.0",
+    "perfect-freehand": "^1.2.3",
+    "solid-js": "^1.9.21",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "babel-preset-solid": "^1.9.19",
+    "prettier": "^3.10.3",
+    "typescript": "5.9",
+    "vite": "^7.3.8",
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "parse5": "8.1.1"
+  },
+  "license": "MIT"
+}
