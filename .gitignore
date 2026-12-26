@@ -1,0 +1,15 @@
+.tools/
+node_modules/
+dist/
+target/
+.DS_Store
+*.log
+*.sqlite*
+*.db*
+coverage/
+test-results/
+playwright-report/
+.env
+.env.*
+pages-dist/
+*.olla.json
