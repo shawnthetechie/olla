@@ -17,6 +17,8 @@ const modes = [
   'accounts --guests browser',
   'accounts --account-storage browser',
   'accounts --account-storage temporary',
+  'accounts --registration invite --guests temporary',
+  'accounts --registration closed',
 ]
 const chrome = process.env.OLLA_CHROME
 export default defineConfig({

@@ -174,3 +174,19 @@ for (const [mode, port] of [
     },
   )
 }
+
+test('the storage indicator cannot report a failed save as saved', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('olla.workspace.')) throw new DOMException('Full', 'QuotaExceededError')
+      return original.call(this, key, value)
+    }
+  })
+  await page.goto(browserOnly)
+  await page.getByRole('tab', { name: 'Notes' }).click()
+  await page.locator('.notes-title').fill('Keep this work')
+  await expect(page.getByRole('alert')).toContainText('Browser storage is full')
+  await expect(page.locator('.save-icon')).toHaveAttribute('aria-label', /^Unsaved changes/)
+  await expect(page.getByRole('alert').getByRole('button', { name: 'Export backup' })).toBeVisible()
+})

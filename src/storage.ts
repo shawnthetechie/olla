@@ -8,6 +8,7 @@ export type Session = {
   guests: 'off' | 'browser' | 'temporary'
   user: { email: string } | null
   accountStorage?: 'browser' | 'temporary'
+  registration?: 'open' | 'invite' | 'closed'
 }
 export type Version = { revision: number; updatedAt: number }
 export type Snapshot = { revision: number; workspace: Workspace | null }
@@ -79,12 +80,20 @@ export function repository(session: Session) {
     (import.meta.env.MODE === 'pages' ? '.' + location.pathname.replace(/index\.html$/, '') : '') +
     (email ? '.' + email : '')
   const storage = mode === 'browser' ? localStorage : mode === 'temporary' ? sessionStorage : null
-  const saved = () => JSON.parse(storage!.getItem(key) ?? '{"revision":0,"workspace":null}') as Snapshot
+  // Compare the exact value loaded or acknowledged by this tab. Checking for
+  // conflicts no longer parses every pen sample on every autosave.
+  let known: { raw: string | null; revision: number } | undefined
+  function loadStored() {
+    const raw = storage!.getItem(key)
+    const value = snapshot(raw === null ? { revision: 0, workspace: null } : JSON.parse(raw))
+    known = { raw, revision: value.revision }
+    return value
+  }
   return {
     mode,
     email,
     async load(revision?: number) {
-      if (storage) return snapshot(saved())
+      if (storage) return loadStored()
       return snapshot(
         await api<Snapshot>(revision === undefined ? 'workspace' : 'history/' + revision, undefined, email),
       )
@@ -95,11 +104,14 @@ export function repository(session: Session) {
     async save(data: Snapshot) {
       if (!storage) return (await api<{ revision: number }>('workspace', data, email)).revision
       function write() {
-        if (saved().revision !== data.revision)
+        if (!known) loadStored()
+        if (known?.revision !== data.revision || known.raw !== storage!.getItem(key))
           throw new ApiError('Another tab has newer changes. Export your edits before reloading.', 409)
         const revision = data.revision + 1
         try {
-          storage!.setItem(key, JSON.stringify({ ...data, revision }))
+          const raw = JSON.stringify({ ...data, revision })
+          storage!.setItem(key, raw)
+          known = { raw, revision }
         } catch {
           throw Error('Browser storage is full or unavailable. Export your edits before closing.')
         }

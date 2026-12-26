@@ -1,6 +1,6 @@
 {
   "name": "olla",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
     "preview": "cargo run --release -- --open",
     "test": "vitest run --environment node src tests",
     "e2e": "playwright test",
-    "build:pages": "npm run check && vite build --mode pages --base ./ --outDir pages-dist && node scripts/notices.mjs",
+    "build:pages": "npm run check && vite build --mode pages --base ./ --outDir pages-dist && node scripts/notices.mjs && node scripts/prepare-pages.mjs",
     "format:check": "prettier --check src tests e2e scripts *.ts",
     "check:pages": "node scripts/check-pages.mjs"
   },
