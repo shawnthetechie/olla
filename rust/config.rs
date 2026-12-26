@@ -1,7 +1,7 @@
 use std::{fs::DirBuilder, path::PathBuf};
 
 use axum::http::uri::Authority;
-use clap::{Parser, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 use directories::ProjectDirs;
 use serde::Serialize;
 
@@ -33,6 +33,23 @@ pub enum AccountStorage {
     Temporary,
 }
 
+#[derive(Debug, Clone, Copy, Default, ValueEnum, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Registration {
+    #[default]
+    Open,
+    Invite,
+    Closed,
+}
+
+#[derive(Subcommand)]
+pub enum Admin {
+    /// Print a single-use invitation for a new account. Expires in 30 minutes.
+    Invite { email: String },
+    /// Print a single-use password reset code. Expires in 30 minutes.
+    ResetPassword { email: String },
+}
+
 #[derive(Parser)]
 #[command(version, about)]
 pub struct Options {
@@ -43,6 +60,10 @@ pub struct Options {
     /// Local single-user SQLite, isolated accounts, browser storage or a temporary tab.
     #[arg(long, value_enum, default_value = "local", env = "OLLA_MODE")]
     pub mode: Mode,
+
+    /// Who can create an account (accounts mode only, default open).
+    #[arg(long, value_enum, env = "OLLA_REGISTRATION")]
+    pub registration: Option<Registration>,
 
     /// Allow account-free workspaces alongside accounts.
     #[arg(long, value_enum, default_value = "off", env = "OLLA_GUESTS")]
@@ -63,6 +84,9 @@ pub struct Options {
     /// Launch the default browser.
     #[arg(long)]
     pub open: bool,
+
+    #[command(subcommand)]
+    pub admin: Option<Admin>,
 }
 
 fn parse_origin(input: &str) -> std::result::Result<String, &'static str> {
@@ -89,6 +113,12 @@ fn parse_origin(input: &str) -> std::result::Result<String, &'static str> {
 
 impl Options {
     pub fn database(&self) -> Result<Option<Store>> {
+        if self.admin.is_some() && self.mode != Mode::Accounts {
+            return Err("Account administration requires --mode accounts".into());
+        }
+        if self.registration.is_some() && self.mode != Mode::Accounts {
+            return Err("--registration requires --mode accounts".into());
+        }
         if self.account_storage.is_some() && self.mode != Mode::Accounts {
             return Err("--account-storage requires --mode accounts".into());
         }
@@ -129,7 +159,9 @@ impl Options {
                 .open(&file)?;
         }
         let store = Store::open(&file)?;
-        println!("Database: {}", file.display());
+        if self.admin.is_none() {
+            println!("Database: {}", file.display());
+        }
         Ok(Some(store))
     }
 }

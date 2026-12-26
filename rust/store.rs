@@ -14,9 +14,11 @@ use serde_json::value::RawValue;
 
 use crate::Result;
 
+mod accounts;
+pub use accounts::*;
+
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 const RETAIN: i64 = 50;
-pub const LOCAL: i64 = 0;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,11 +40,10 @@ pub struct Version {
     updated_at: i64,
 }
 
-#[derive(Clone, Serialize)]
-pub struct User {
-    #[serde(skip)]
-    pub id: i64,
-    pub email: String,
+pub enum Save {
+    Saved(i64),
+    Conflict,
+    Revoked,
 }
 
 pub struct Store(Connection);
@@ -58,7 +59,7 @@ impl Store {
         )?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version > 1 {
+        if version > 2 {
             return Err("Database requires a newer version of Olla".into());
         }
         if version == 0 {
@@ -82,6 +83,19 @@ impl Store {
                      PRIMARY KEY (owner, revision)
                  ) STRICT;
                  PRAGMA user_version = 1;",
+            )?;
+        }
+        if version < 2 {
+            tx.execute_batch(
+                "ALTER TABLE users ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;
+                 CREATE INDEX session_owner ON sessions(owner);
+                 CREATE TABLE account_codes (
+                     email TEXT PRIMARY KEY,
+                     purpose TEXT NOT NULL CHECK (purpose IN ('invite','reset')),
+                     code_hash BLOB NOT NULL,
+                     expires INTEGER NOT NULL
+                 ) STRICT;
+                 PRAGMA user_version = 2;",
             )?;
         }
         tx.commit()?;
@@ -133,21 +147,26 @@ impl Store {
     }
 
     /// Acquire SQLite's writer lock *before* reading the head, including when
-    /// two Olla processes share a data directory. None means the edit is stale.
-    pub fn save(&mut self, owner: i64, edit: Edit) -> Result<Option<i64>> {
+    /// two Olla processes share a data directory.
+    pub fn save(&mut self, principal: Owner, edit: Edit) -> Result<Save> {
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
         encoder.write_all(edit.workspace.get().as_bytes())?;
         let compressed = encoder.finish()?;
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // A session may be revoked while a large request is in transit.
+        if !principal.valid(&tx)? {
+            return Ok(Save::Revoked);
+        }
+        let owner = principal.id();
         let current: i64 = tx.query_row(
             "SELECT COALESCE(MAX(revision), 0) FROM snapshots WHERE owner = ?1",
             [owner],
             |row| row.get(0),
         )?;
         if current != edit.revision {
-            return Ok(None);
+            return Ok(Save::Conflict);
         }
 
         let revision = current + 1;
@@ -161,75 +180,6 @@ impl Store {
             [owner, revision - RETAIN],
         )?;
         tx.commit()?;
-        Ok(Some(revision))
-    }
-
-    pub fn password_hash(&self, email: &str) -> Result<Option<String>> {
-        Ok(self
-            .0
-            .query_row(
-                "SELECT password_hash FROM users WHERE email = ?1",
-                [email],
-                |row| row.get(0),
-            )
-            .optional()?)
-    }
-
-    pub fn session(&self, token_hash: &[u8]) -> Result<Option<User>> {
-        Ok(self
-            .0
-            .query_row(
-                "SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.owner
-             WHERE sessions.token_hash = ?1 AND sessions.expires > unixepoch()",
-                [token_hash],
-                |row| {
-                    Ok(User {
-                        id: row.get(0)?,
-                        email: row.get(1)?,
-                    })
-                },
-            )
-            .optional()?)
-    }
-
-    /// Register and sign in atomically. A duplicate registration must never
-    /// establish a session for the account that already exists.
-    pub fn start_session(
-        &mut self,
-        email: &str,
-        new_password_hash: Option<String>,
-        previous: Option<[u8; 32]>,
-        token_hash: [u8; 32],
-        ttl: i64,
-    ) -> Result<bool> {
-        let tx = self
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(hash) = new_password_hash {
-            let inserted = tx.execute(
-                "INSERT INTO users(email,password_hash) VALUES (?1,?2) ON CONFLICT(email) DO NOTHING",
-                params![email, hash],
-            )?;
-            if inserted == 0 {
-                return Ok(false);
-            }
-        }
-        tx.execute(
-            "DELETE FROM sessions WHERE expires <= unixepoch() OR token_hash = ?1",
-            [previous],
-        )?;
-        tx.execute(
-            "INSERT INTO sessions(token_hash,owner,expires)
-             VALUES (?1,(SELECT id FROM users WHERE email = ?2),unixepoch() + ?3)",
-            params![token_hash, email, ttl],
-        )?;
-        tx.commit()?;
-        Ok(true)
-    }
-
-    pub fn end_session(&self, token_hash: &[u8]) -> Result<()> {
-        self.0
-            .execute("DELETE FROM sessions WHERE token_hash = ?1", [token_hash])?;
-        Ok(())
+        Ok(Save::Saved(revision))
     }
 }

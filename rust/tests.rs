@@ -14,6 +14,8 @@ fn options(mode: Mode) -> Options {
     Options {
         port: 4173,
         mode,
+        registration: None,
+        admin: None,
         guests: config::Guests::Off,
         account_storage: None,
         origin: None,
