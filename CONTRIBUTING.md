@@ -36,6 +36,8 @@ npm run build:pages
 npm run check:pages
 ```
 
-On Linux, use `npx playwright install --with-deps chromium` if browser libraries are missing. You can use installed Chrome with `OLLA_CHROME=chrome`. The browser tests use ports 4291 through 4297 with isolated test databases. Rebuild the debug executable after editor changes. The Pages check serves the generated site under `/olla/`, verifies the absence of API calls, edits and reloads a note, and measures 100 warm tab switches from click through layout. Browser paint and first-load costs are excluded. Compare repeated runs on the same hardware and browser.
+On Linux, use `npx playwright install --with-deps chromium` if browser libraries are missing. You can use installed Chrome with `OLLA_CHROME=chrome`. The browser tests use ports 4291 through 4299 with isolated test databases. Rebuild the debug executable after editor changes. For WebKit coverage, run `npx playwright install webkit` and `npm run e2e -- --browser webkit` with `OLLA_CHROME` unset.
+
+The Pages check serves the generated site under `/olla/`, verifies the absence of API calls, checks the offline cache, edits and reloads a note offline, and measures 100 warm tab switches from click through layout. Browser paint and first-load costs are excluded. Compare repeated runs on the same hardware and browser. Repeat both Pages commands with `OLLA_PAGES_STORAGE=temporary` to test tab storage.
 
 Include a regression test for behavior changes and desktop and narrow-screen screenshots for visible changes. Avoid committing generated bundles, local databases or personal exports. Report sensitive bugs using the [security process](SECURITY.md).
