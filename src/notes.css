@@ -420,3 +420,74 @@
   max-height: min(330px, 45vh);
   background: radial-gradient(#dde2ee 0.8px, transparent 0.9px) center center / 15px 15px;
 }
+
+.notes-blocks button svg,
+.notes-backlinks svg {
+  flex-shrink: 0;
+}
+.notes-blocks button span,
+.notes-backlinks :is(strong, small) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notes-no-pages {
+  color: #6a7281;
+  font-size: 13px;
+  padding: 10px;
+}
+.has-backlinks .notes-editor .tiptap {
+  padding-bottom: 22px;
+  min-height: 100px;
+}
+.notes-backlinks {
+  cursor: default;
+  margin: 4px 0 max(16vh, 68px);
+  padding-top: 18px;
+  border-top: 1px solid var(--notes-rule);
+}
+.notes-backlinks h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #646d7e;
+  font-size: 13px;
+  font-weight: 540;
+  line-height: 1.4;
+  margin: 0 0 10px;
+  letter-spacing: 0;
+}
+.notes-backlinks button {
+  display: flex;
+  align-items: center;
+  width: calc(100% + 16px);
+  text-align: left;
+  padding: 9px 8px;
+  margin: 0 -8px;
+  gap: 10px;
+  border-radius: 8px;
+  color: #7b8495;
+}
+.notes-backlinks button:hover {
+  background: var(--notes-light);
+  color: var(--notes-accent);
+}
+.notes-backlinks button span {
+  min-width: 0;
+  flex: 1;
+}
+.notes-backlinks strong {
+  font-size: 14px;
+  font-weight: 555;
+  color: #2c3546;
+}
+.notes-backlinks small {
+  margin-top: 3px;
+  color: #6a7281;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.notes-backlinks small:empty {
+  display: none;
+}

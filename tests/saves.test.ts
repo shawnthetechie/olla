@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { autosave, type Repository, type Snapshot } from '../src/storage'
+import { repository, autosave, type Repository, type Snapshot } from '../src/storage'
 import { makeHistory } from '../src/board/history'
 import type { Item, Workspace } from '../src/model'
 
@@ -70,4 +70,24 @@ it('keeps pointer previews transient and cuts off redo when a user branches', ()
   h.commit([{ ...shape, x: 500 }])
   expect(h.canRedo()).toBe(false)
   expect(h.items()[0].x).toBe(500)
+})
+
+it('refuses to overwrite a replacement with the same revision in tab storage', async () => {
+  let raw = JSON.stringify({ revision: 3, workspace: workspace('First') })
+  vi.stubGlobal('sessionStorage', {
+    getItem: () => raw,
+    setItem: (_key: string, value: string) => {
+      raw = value
+    },
+  })
+  const tab = repository({ mode: 'temporary', user: null, guests: 'off' })
+  await tab.load()
+  expect(await tab.save({ revision: 3, workspace: workspace('Second') })).toBe(4)
+  raw = JSON.stringify({ revision: 4, workspace: workspace('Other') })
+  await expect(tab.save({ revision: 4, workspace: workspace('Stale') })).rejects.toMatchObject({
+    status: 409,
+  })
+  expect(JSON.parse(raw).workspace.name).toBe('Other')
+  expect((await tab.load()).revision).toBe(4)
+  expect(await tab.save({ revision: 4, workspace: workspace('Updated') })).toBe(5)
 })

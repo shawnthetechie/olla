@@ -882,3 +882,71 @@ nav {
 .welcome > section {
   margin-block: auto;
 }
+.auth-links {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.auth-links button.link {
+  width: auto;
+  margin: 0;
+}
+.welcome .auth-notice {
+  padding: 10px 12px;
+  background: #e3f7ed;
+  color: #14583a;
+  border-radius: 7px;
+}
+.welcome {
+  padding-block: 18px;
+  justify-content: flex-start;
+}
+.welcome > form,
+.welcome > section {
+  flex-shrink: 0;
+}
+.modal-wide {
+  width: min(720px, 94vw);
+}
+@media (max-width: 430px) {
+  .welcome > form {
+    padding: 24px;
+  }
+  .auth-links {
+    justify-content: center;
+    gap: 0 16px;
+  }
+}
+.pick-template {
+  display: flex;
+  gap: 14px;
+  margin-right: auto;
+  flex-wrap: wrap;
+}
+.pick-template button {
+  min-height: 30px;
+  gap: 6px;
+}
+.export-list > button small {
+  text-transform: none;
+}
+@media (max-width: 430px) {
+  .actions:has(.pick-template) {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .actions:has(.pick-template) > .primary {
+    width: 100%;
+    min-height: 42px;
+  }
+  .pick-template {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .pick-template button {
+    min-height: 40px;
+  }
+}

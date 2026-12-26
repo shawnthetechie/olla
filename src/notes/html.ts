@@ -19,7 +19,7 @@ const elements = new Set(
   'p h1 h2 h3 h4 h5 h6 ol ul li strong b em i u s del a br hr pre code blockquote div'.split(' '),
 )
 
-export function cleanNote(html: string) {
+export function noteTemplate(html: string) {
   const inert = document.createElement('template')
   inert.innerHTML = html
   for (const el of inert.content.querySelectorAll('*')) {
@@ -45,7 +45,17 @@ export function cleanNote(html: string) {
       }
     }
   }
-  return inert.innerHTML
+  const fragment = inert.content
+  const doc = fragment.ownerDocument
+  // Comments can carry private clipboard metadata. Export only visible content.
+  const comments = doc.createNodeIterator(fragment, NodeFilter.SHOW_COMMENT)
+  let comment
+  while ((comment = comments.nextNode())) comment.parentNode?.removeChild(comment)
+  return inert
+}
+
+export function cleanNote(html: string) {
+  return noteTemplate(html).innerHTML
 }
 
 // ProseMirror reuses unchanged immutable blocks. Avoid rebuilding the whole

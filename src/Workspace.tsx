@@ -1,3 +1,4 @@
+import { offlineStatus } from './offline'
 import {
   For,
   Show,
@@ -19,10 +20,14 @@ import {
   ChevronRight,
   ChevronsUpDown,
   CloudCheck,
+  AlertTriangle,
   Copy,
   Download,
   Ellipsis,
   FileCode,
+  FileDown,
+  FileInput,
+  Globe,
   FileImage,
   FileText,
   Flag,
@@ -35,6 +40,9 @@ import {
   Keyboard,
   LayoutGrid,
   Lightbulb,
+  PanelsTopLeft,
+  LockKeyhole,
+  MonitorOff,
   LogOut,
   Map as MapIcon,
   Menu,
@@ -55,6 +63,7 @@ import {
 } from 'lucide-solid'
 import { blank } from './examples'
 import { Logo } from './Logo'
+import { AccountAction } from './Account'
 import {
   api,
   autosave,
@@ -70,6 +79,7 @@ import { boardImage, download } from './export'
 import { parseWorkspace } from './validation'
 import { uid, duplicate as cloneBoard } from './geometry'
 import type { Folder as FolderData, Page, Workspace, Mode } from './model'
+const TemplateGallery = lazy(() => import('./TemplateGallery'))
 const Notes = lazy(() => import('./Notes'))
 const pageIcons: Record<Page['icon'], LucideIcon> = {
   flow: Workflow,
@@ -100,13 +110,16 @@ type Panel =
   | 'history'
   | 'trash'
   | 'settings'
+  | 'templates'
+  | 'password'
+  | 'sessions'
   | 'export'
   | 'help'
   | 'folder'
   | 'import'
   | 'restore'
   | 'delete'
-function Modal(props: { title: string; onClose: () => void; children: JSX.Element }) {
+function Modal(props: { wide?: boolean; title: string; onClose: () => void; children: JSX.Element }) {
   let el!: HTMLDialogElement
   onMount(() => {
     el.showModal()
@@ -116,6 +129,7 @@ function Modal(props: { title: string; onClose: () => void; children: JSX.Elemen
   return (
     <dialog
       class="modal"
+      classList={{ 'modal-wide': !!props.wide }}
       aria-label={props.title}
       ref={el}
       onCancel={props.onClose}
@@ -144,6 +158,23 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
   const save = autosave(repo, props.data.revision)
   const [ws, setWs] = createSignal<Workspace>(props.data.workspace!)
   const visible = createMemo(() => ws().pages.filter((p) => !p.trash))
+  const activeById = createMemo(() => new Map(visible().map((p) => [p.id, p])))
+  // Index the sidebar in one pass regardless of the number of folders.
+  const filed = createMemo(() => {
+    const index = new Map<string | undefined, string[]>()
+    for (const page of visible()) {
+      let group = index.get(page.folder)
+      if (!group) index.set(page.folder, (group = []))
+      group.push(page.id)
+    }
+    return index
+  })
+  const saveNotice = () =>
+    save.status() === 'error'
+      ? 'Unsaved changes. ' + save.error()
+      : save.status() === 'saving'
+        ? 'Saving…'
+        : storageDescription[repo.mode]
   const trash = () => ws().pages.filter((p) => p.trash)
   const savedView = 'olla.view.' + repo.mode + '.' + (repo.email ?? 'guest')
   function lastView() {
@@ -164,7 +195,7 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
       ? preferred.mode
       : initialMode(first),
   )
-  const current = createMemo(() => visible().find((p) => p.id === active()))
+  const current = createMemo(() => activeById().get(active()))
   const folderName = (id?: string) => ws().folders.find((f) => f.id === id)?.title ?? ws().name
   const [collapsed, setCollapsed] = createSignal(['engineering'])
   const [mobile, setMobile] = createSignal(matchMedia('(max-width: 850px)').matches)
@@ -185,7 +216,8 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
   const [transferred, setTransferred] = createSignal<{ target: string; ids: string[] }>()
   const [generation, setGeneration] = createSignal(0)
   const [searchIndex, setSearchIndex] = createSignal(0)
-  let toastTimer: number, upload!: HTMLInputElement
+  let toastTimer: number, upload!: HTMLInputElement, pageUpload!: HTMLInputElement
+  const [exporting, setExporting] = createSignal(false)
   const histories = new Map<string, BoardHistory>()
   const cameras = new Map<string, { x: number; y: number; z: number }>()
   const viewModes = new Map<string, Mode>()
@@ -218,7 +250,7 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
     if (which === 'history') loadHistory()
   }
   function go(id: string, view?: Mode) {
-    const page = visible().find((p) => p.id === id)
+    const page = activeById().get(id)
     if (!page) return
     viewModes.set(active(), mode())
     batch(() => {
@@ -231,6 +263,8 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
   }
   createEffect(() => {
     document.title = (current()?.title || ws().name) + ' · Olla'
+  })
+  createEffect(() => {
     try {
       sessionStorage.setItem(savedView, JSON.stringify({ id: active(), mode: mode() }))
     } catch {
@@ -249,6 +283,12 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
     setEditingFolder(f)
     setName(f?.title ?? '')
     show('folder')
+  }
+  function fromTemplate(template: Page, view: Mode) {
+    const page = { ...template, folder: folder() || undefined, title: name().trim() || template.title }
+    change({ ...ws(), pages: [...ws().pages, page] })
+    go(page.id, view)
+    inform('Created ' + page.title)
   }
   function submitPage() {
     const data = { title: name().trim() || 'Untitled', icon: icon(), folder: folder() || undefined }
@@ -394,6 +434,44 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
       report(e)
     }
   }
+  async function downloadPage(format: 'html' | 'json') {
+    const p = current()
+    if (!p || exporting()) return
+    setExporting(true)
+    setMessage('')
+    try {
+      if (format === 'html') {
+        const { pageHtml } = await import('./pageHtml')
+        download(await pageHtml(p), p.title + '.html')
+      } else {
+        const { exportPage } = await import('./pageFile')
+        download(exportPage(p), p.title + '.olla-page.json')
+      }
+      if (panel() === 'export') show()
+    } catch (e) {
+      report(e)
+    } finally {
+      setExporting(false)
+    }
+  }
+  async function addPage(file?: File) {
+    if (!file) return
+    pageUpload.value = ''
+    const parent = panel() === 'new' ? folder() || undefined : undefined
+    const title = panel() === 'new' ? name().trim() : ''
+    try {
+      if (file.size > 32 * 1024 * 1024) throw Error('Choose an Olla page up to 32 MiB.')
+      const { importPage } = await import('./pageFile')
+      const p = importPage(JSON.parse(await file.text()), parent)
+      if (title) p.title = title
+      change({ ...ws(), pages: [...ws().pages, p] })
+      go(p.id)
+      inform('Imported ' + p.title)
+    } catch (e) {
+      if (e instanceof SyntaxError) setMessage('This file is not valid JSON. Choose an editable Olla page.')
+      else report(e)
+    }
+  }
   function exportNotes() {
     const template = document.createElement('template')
     template.innerHTML = current()!.notes
@@ -407,10 +485,13 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
     download(new Blob([text], { type: 'text/plain' }), current()!.title + '.txt')
     show()
   }
+  async function flushBeforeLogout() {
+    await save.flush()
+    if (save.status() !== 'saved') throw Error('Resolve unsaved changes before signing out.')
+  }
   async function logout() {
     try {
-      await save.flush()
-      if (save.status() !== 'saved') throw Error('Save or export your changes before signing out.')
+      await flushBeforeLogout()
       if (repo.email) await api('logout', {}, repo.email)
       sessionStorage.removeItem('olla.guest')
       location.reload()
@@ -418,21 +499,36 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
       report(e)
     }
   }
+  // Reuse plain text for unmodified pages as a query is typed. A template
+  // decodes entities without loading pasted web resources into the document.
+  const searchable = new WeakMap<Page, Record<Mode, string>>()
+  function indexedText(page: Page) {
+    const existing = searchable.get(page)
+    if (existing) return existing
+    const template = document.createElement('template')
+    template.innerHTML = page.notes
+    for (const block of template.content.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,br,pre')) block.after(' ')
+    const labels = (mode: 'diagram' | 'sketch') =>
+      page[mode]
+        .map((b) => b.text)
+        .filter(Boolean)
+        .join('\n')
+        .toLowerCase()
+    const result = {
+      notes: (template.content.textContent ?? '').replace(/\s+/g, ' ').toLowerCase(),
+      diagram: labels('diagram'),
+      sketch: labels('sketch'),
+    }
+    searchable.set(page, result)
+    return result
+  }
   const searchResults = createMemo(() => {
     if (panel() !== 'search') return []
     const q = query().toLowerCase().trim()
     return visible().flatMap((p) => {
       if (!q || p.title.toLowerCase().includes(q)) return [{ p, view: viewModes.get(p.id) ?? initialMode(p) }]
-      return modes
-        .filter(([key]) =>
-          key === 'notes'
-            ? p.notes
-                .replace(/<[^>]*>/g, '')
-                .toLowerCase()
-                .includes(q)
-            : p[key].some((b) => b.text?.toLowerCase().includes(q)),
-        )
-        .map(([view]) => ({ p, view }))
+      const index = indexedText(p)
+      return modes.filter(([key]) => index[key].includes(q)).map(([view]) => ({ p, view }))
     })
   })
   function searchKeys(e: KeyboardEvent) {
@@ -497,7 +593,7 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
     })
   })
   function PageRow(row: { id: string; indented?: boolean }) {
-    const page = () => visible().find((p) => p.id === row.id)!
+    const page = createMemo(() => activeById().get(row.id))
     return (
       <div class="side-row" classList={{ nested: row.indented, active: active() === row.id }}>
         <button class="side-main" title={page()?.title} onClick={() => go(row.id)}>
@@ -526,6 +622,7 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
                 <Notes
                   diagram={current()?.diagram}
                   sketch={current()?.sketch}
+                  currentId={p.id}
                   initial={p.notes}
                   title={current()?.title ?? ''}
                   onMode={setMode}
@@ -585,6 +682,17 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
               <Search size={17} />
               Search<kbd>{/Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>
             </button>
+            <button
+              onPointerEnter={() => TemplateGallery.preload().catch(() => {})}
+              onClick={() => {
+                setName('')
+                setFolder('')
+                show('templates')
+              }}
+            >
+              <PanelsTopLeft size={17} />
+              Templates
+            </button>
           </div>
           <nav aria-label="Pages">
             <Show when={visible().some((p) => p.favorite)}>
@@ -634,25 +742,13 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
                       </button>
                     </div>
                     <Show when={expanded()}>
-                      <For
-                        each={visible()
-                          .filter((p) => p.folder === f.id)
-                          .map((p) => p.id)}
-                      >
-                        {(id) => <PageRow indented id={id} />}
-                      </For>
+                      <For each={filed().get(f.id)}>{(id) => <PageRow indented id={id} />}</For>
                     </Show>
                   </>
                 )
               }}
             </For>
-            <For
-              each={visible()
-                .filter((p) => !p.folder)
-                .map((p) => p.id)}
-            >
-              {(id) => <PageRow id={id} />}
-            </For>
+            <For each={filed().get(undefined)}>{(id) => <PageRow id={id} />}</For>
           </nav>
           <div class="side-bottom">
             <button onClick={() => show('trash')}>
@@ -709,8 +805,8 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
           <div class="space" />
           <button
             class="icon save-icon"
-            aria-label={save.status() === 'saving' ? 'Saving' : storageDescription[repo.mode]}
-            title={save.status() === 'saving' ? 'Saving…' : storageDescription[repo.mode]}
+            aria-label={saveNotice()}
+            title={saveNotice()}
             onClick={() => show('settings')}
           >
             <Show when={repo.mode === 'temporary'}>
@@ -718,7 +814,13 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
             </Show>
             <Dynamic
               component={
-                repo.mode === 'temporary' ? Hourglass : repo.mode === 'browser' ? HardDrive : CloudCheck
+                save.status() === 'error'
+                  ? AlertTriangle
+                  : repo.mode === 'temporary'
+                    ? Hourglass
+                    : repo.mode === 'browser'
+                      ? HardDrive
+                      : CloudCheck
               }
               size={18}
               opacity={save.status() === 'saving' ? 0.52 : 1}
@@ -820,8 +922,17 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
         type="file"
         hidden
         ref={upload}
+        aria-label="Import workspace backup"
         accept=".json"
         onChange={(e) => importData(e.currentTarget.files?.[0])}
+      />
+      <input
+        type="file"
+        hidden
+        ref={pageUpload}
+        accept=".json"
+        aria-label="Import editable page"
+        onChange={(e) => addPage(e.currentTarget.files?.[0])}
       />
       <Show when={toast()}>
         <div role="status" class="toast">
@@ -831,6 +942,7 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
       <Show when={panel()} keyed>
         {(type) => (
           <Modal
+            wide={type === 'templates'}
             title={
               {
                 new: 'New page',
@@ -840,6 +952,9 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
                 history: 'Workspace history',
                 trash: 'Trash',
                 settings: 'Workspace settings',
+                templates: 'Start from a template',
+                password: 'Change password',
+                sessions: 'Sign out everywhere?',
                 help: 'Keyboard shortcuts',
                 export: 'Export',
                 restore: 'Restore this version?',
@@ -854,6 +969,19 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
                 {message()}
               </p>
             </Show>
+            {type === 'templates' && (
+              <Suspense fallback={<p>Opening templates…</p>}>
+                <TemplateGallery onPick={fromTemplate} />
+              </Suspense>
+            )}
+            {(type === 'password' || type === 'sessions') && repo.email && (
+              <AccountAction
+                email={repo.email}
+                password={type === 'password'}
+                flush={flushBeforeLogout}
+                back={() => show('settings')}
+              />
+            )}
             {(type === 'new' || type === 'page') && (
               <form
                 onSubmit={(e) => {
@@ -912,6 +1040,18 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
                   </select>
                 </label>
                 <div class="actions">
+                  {type === 'new' && (
+                    <div class="pick-template">
+                      <button type="button" class="link" onClick={() => show('templates')}>
+                        <PanelsTopLeft size={16} />
+                        Use a template
+                      </button>
+                      <button type="button" class="link" onClick={() => pageUpload.click()}>
+                        <FileInput size={16} />
+                        Import page
+                      </button>
+                    </div>
+                  )}
                   {type === 'page' && (
                     <button class="danger" type="button" onClick={() => discard(target()!)}>
                       Move to trash
@@ -977,8 +1117,20 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
               </>
             )}
             {type === 'export' && (
-              <div class="list">
+              <div class="list export-list">
                 <p>{current()?.title}</p>
+                <button onClick={() => downloadPage('html')} disabled={exporting()}>
+                  <Globe size={18} />
+                  Offline web page<small>.html</small>
+                </button>
+                <button onClick={() => downloadPage('json')} disabled={exporting()}>
+                  <FileDown size={18} />
+                  Editable Olla page<small>.olla-page.json</small>
+                </button>
+                <p>
+                  Both include this page’s notes, sketch and diagram. Import an editable copy from New page.
+                </p>
+                <hr />
                 {mode() !== 'notes' && (
                   <>
                     <button onClick={() => image('png')}>
@@ -1025,6 +1177,7 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
                 <hr />
                 <strong>{repo.email || storageName[repo.mode]}</strong>
                 <p>{storageDescription[repo.mode]}</p>
+                {import.meta.env.MODE === 'pages' && <p role="status">{offlineStatus()}</p>}
                 <div class="list">
                   {canHistory && (
                     <button onClick={() => show('history')}>
@@ -1036,6 +1189,10 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
                     <Download size={17} />
                     Export backup
                   </button>
+                  <button onClick={() => pageUpload.click()}>
+                    <FileInput size={17} />
+                    Import page
+                  </button>
                   <button onClick={() => upload.click()}>
                     <Upload size={17} />
                     Import backup
@@ -1044,6 +1201,18 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
                     <Keyboard size={17} />
                     Keyboard shortcuts
                   </button>
+                  {repo.email && (
+                    <>
+                      <button onClick={() => show('password')}>
+                        <LockKeyhole size={17} />
+                        Change password
+                      </button>
+                      <button onClick={() => show('sessions')}>
+                        <MonitorOff size={17} />
+                        Sign out everywhere
+                      </button>
+                    </>
+                  )}
                   {(props.guest || repo.email) && (
                     <button onClick={logout}>
                       <LogOut size={17} />
@@ -1145,10 +1314,12 @@ export default function WorkspaceView(props: { repo: Repository; data: Snapshot;
                     ['Text · Sticky note', 'T · S'],
                     ['Edit shape text', 'Double-click'],
                     ['Fit to screen', '0'],
+                    ['Ignore diagram guides', 'Alt + drag'],
                     ['Group or ungroup', '⌘ / Ctrl G'],
                     ['Undo · Redo', '⌘ / Ctrl Z · Shift Z'],
                     ['Insert note block', '/'],
                     ['Link from a note', '⌘ / Ctrl K'],
+                    ['Find another page while writing', '[['],
                   ]}
                 >
                   {([label, key]) => (

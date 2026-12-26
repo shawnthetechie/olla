@@ -1,13 +1,15 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import { Editor, type ChainedCommands } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import TaskItem from '@tiptap/extension-task-item'
 import TaskList from '@tiptap/extension-task-list'
 import {
+  ArrowUpRight,
   Bold,
   Code,
   FileCode2,
+  FileText,
   Heading1,
   Heading2,
   Heading3,
@@ -28,6 +30,7 @@ import {
 } from 'lucide-solid'
 import LinkPicker from './notes/LinkPicker'
 import { boardPreview, type BoardProps } from './notes/BoardPreview'
+import { backlinks, linkQuery, matchingPages, type NotePage } from './notes/backlinks'
 import { allowedLink, cleanNote, pageHref, serializeNotes } from './notes/html'
 import './notes.css'
 
@@ -36,7 +39,8 @@ export type NotesProps = BoardProps & {
   title: string
   onChange: (html: string) => void
   onTitle: (title: string) => void
-  pages: { id: string; title: string }[]
+  currentId: string
+  pages: NotePage[]
   onPage: (id: string) => void
 }
 
@@ -48,6 +52,8 @@ type Action = {
   keywords?: string
 }
 const link: Action = { name: 'Link', Icon: Link2, keywords: 'page url' }
+const insertLink = (chain: ChainedCommands, href: string, text: string) =>
+  chain.insertContent({ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] }).unsetMark('link')
 const insertPreview = (mode: 'diagram' | 'sketch') => (chain: ChainedCommands) =>
   chain.insertContent([{ type: 'boardPreview', attrs: { mode } }, { type: 'paragraph' }])
 const blocks: Action[] = [
@@ -113,7 +119,7 @@ const marks: Action[] = [
   link,
 ]
 type Menu =
-  | { kind: 'blocks'; range?: { from: number; to: number }; items: Action[] }
+  | { kind: 'blocks'; range?: { from: number; to: number }; items: Action[]; pageSearch?: boolean }
   | { kind: 'format'; active: string[] }
   | { kind: 'plus' }
 
@@ -128,6 +134,11 @@ export default function Notes(props: NotesProps) {
   const [href, setHref] = createSignal<string>()
   const [missing, setMissing] = createSignal(false)
   let messageTimer: number | undefined
+  let dismissedQuery: number | undefined
+  const others = createMemo(() => props.pages.filter((page) => page.id !== props.currentId), [], {
+    equals: (a, b) => a.length === b.length && a.every((p, i) => p === b[i]),
+  })
+  const incoming = createMemo(() => backlinks(others(), props.currentId))
 
   createEffect(() => {
     const next = props.title
@@ -183,7 +194,7 @@ export default function Notes(props: NotesProps) {
     const current = menu()
     if (editor && !editor.isDestroyed) {
       const input = editor.view.dom
-      if (current?.kind === 'blocks') {
+      if (current?.kind === 'blocks' && current.items.length) {
         input.setAttribute('aria-controls', 'notes-commands')
         input.setAttribute('aria-activedescendant', 'notes-command-' + index())
       } else {
@@ -209,6 +220,22 @@ export default function Notes(props: NotesProps) {
       return
     }
     const offset = $from.parentOffset
+    if (offset >= 2 && $from.parent.isTextblock && !$from.parent.type.spec.code) {
+      const before = $from.parent.textBetween(Math.max(0, offset - 183), offset, '\n', '\n')
+      const query = linkQuery(before)
+      if (query !== undefined && !editor.isActive('link') && !editor.isActive('code')) {
+        const start = from - query.length - 2
+        if (start === dismissedQuery) return setMenu(undefined)
+        const items: Action[] = matchingPages(props.pages, props.currentId, query).map((page) => {
+          const name = page.title || 'Untitled'
+          return { name, Icon: FileText, run: (chain) => insertLink(chain, pageHref(page.id), name) }
+        })
+        setIndex(0)
+        setMenu({ kind: 'blocks', range: { from: start, to: from }, items, pageSearch: true })
+        return
+      }
+    }
+    dismissedQuery = undefined
     if (offset <= 30 && $from.parent.isTextblock && !editor.isActive('codeBlock')) {
       const text = $from.parent.textBetween(0, offset)
       if (force || (text.startsWith('/') && offset === $from.parent.content.size)) {
@@ -237,9 +264,7 @@ export default function Notes(props: NotesProps) {
     const command = editor.chain().focus()
     if (!url) command.extendMarkRange('link').unsetLink().run()
     else if (editor.state.selection.empty && !editor.isActive('link')) {
-      command
-        .insertContent({ type: 'text', text: label, marks: [{ type: 'link', attrs: { href: url } }] })
-        .run()
+      insertLink(command, url, label).run()
     } else command.extendMarkRange('link').setLink({ href: url }).run()
   }
 
@@ -283,11 +308,12 @@ export default function Notes(props: NotesProps) {
       return followLink(editor.getAttributes('link').href)
     }
     if (event.key === 'Escape' && current) {
+      if (current.kind === 'blocks' && current.pageSearch) dismissedQuery = current.range?.from
       event.stopPropagation()
       setMenu(undefined)
       return true
     }
-    if (current?.kind === 'blocks') {
+    if (current?.kind === 'blocks' && current.items.length) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         const delta = event.key === 'ArrowDown' ? 1 : -1
         const count = current.items.length
@@ -295,7 +321,7 @@ export default function Notes(props: NotesProps) {
         popup.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
         return true
       }
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' || (current.pageSearch && event.key === 'Tab' && !event.shiftKey)) {
         activate(current.items[index()])
         return true
       }
@@ -330,7 +356,7 @@ export default function Notes(props: NotesProps) {
             if (node.type.name === 'codeBlock') return 'Code'
             if (editor.isActive('taskItem')) return 'To-do'
             if (editor.isActive('listItem') || editor.isActive('blockquote')) return ''
-            return 'Write something or type “/” for commands'
+            return 'Type / for commands or [[ to link a page'
           },
         }),
       ],
@@ -377,7 +403,7 @@ export default function Notes(props: NotesProps) {
             editor.commands.focus('end')
         }}
       >
-        <article class="notes-sheet">
+        <article class="notes-sheet" classList={{ 'has-backlinks': incoming().length > 0 }}>
           <h1
             ref={title}
             class="notes-title"
@@ -395,6 +421,30 @@ export default function Notes(props: NotesProps) {
             }}
           />
           <div ref={host} class="notes-editor" />
+          <Show when={incoming().length}>
+            <section class="notes-backlinks" aria-label="Linked from">
+              <h2>
+                <Link2 size={15} />
+                Linked from
+              </h2>
+              <For each={incoming()}>
+                {({ page, context }) => (
+                  <button
+                    type="button"
+                    aria-label={page.title || 'Untitled'}
+                    onClick={() => props.onPage(page.id)}
+                  >
+                    <FileText size={16} />
+                    <span>
+                      <strong>{page.title || 'Untitled'}</strong>
+                      <small>{context}</small>
+                    </span>
+                    <ArrowUpRight size={15} />
+                  </button>
+                )}
+              </For>
+            </section>
+          </Show>
         </article>
       </div>
 
@@ -412,18 +462,28 @@ export default function Notes(props: NotesProps) {
             </Show>
             <Show when={menu()?.kind === 'blocks' && (menu() as Extract<Menu, { kind: 'blocks' }>)}>
               {(panel) => (
-                <div id="notes-commands" role="listbox" aria-label="Block type">
+                <div
+                  id="notes-commands"
+                  role="listbox"
+                  aria-label={panel().pageSearch ? 'Link to page' : 'Block type'}
+                >
+                  <Show when={panel().pageSearch && !panel().items.length}>
+                    <div role="status" class="notes-no-pages">
+                      No matching pages
+                    </div>
+                  </Show>
                   <For each={panel().items}>
                     {(item, i) => (
                       <button
                         id={'notes-command-' + i()}
                         role="option"
+                        tabIndex={-1}
                         aria-selected={i() === index()}
                         onMouseMove={() => setIndex(i())}
                         onClick={() => activate(item)}
                       >
                         <item.Icon size={17} />
-                        {item.name}
+                        <span>{item.name}</span>
                         <small>{item.shortcut}</small>
                       </button>
                     )}

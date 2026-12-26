@@ -1,6 +1,15 @@
 name: Publish browser-only Olla
 on:
   workflow_dispatch:
+    inputs:
+      storage:
+        description: Where should edits be saved?
+        type: choice
+        required: true
+        default: browser
+        options:
+          - browser
+          - temporary
 permissions:
   contents: read
 concurrency:
@@ -8,6 +17,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    env:
+      OLLA_PAGES_STORAGE: ${{ inputs.storage }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

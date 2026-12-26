@@ -1,0 +1,76 @@
+.template-gallery {
+  margin: -7px -4px -4px;
+  padding: 4px;
+  max-height: calc(90dvh - 100px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.template-gallery > p {
+  margin: 0 0 16px;
+}
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.template-card {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 1px 2px #22355509;
+  text-align: left;
+}
+.template-preview {
+  width: 100%;
+  height: clamp(110px, 18dvh, 158px);
+  background:
+    radial-gradient(circle, #c2cede77 0.75px, transparent 1px) center/14px 14px,
+    #f9faff;
+  border-bottom: 1px solid var(--line);
+  pointer-events: none;
+}
+.template-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 13px 16px;
+}
+.template-detail strong {
+  display: block;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  font-weight: 610;
+}
+.template-detail small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.template-detail svg {
+  color: var(--muted);
+}
+.template-card:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  box-shadow: 0 3px 10px #315efb14;
+}
+.template-card:is(:hover, :focus-visible) :is(strong, .template-detail svg) {
+  color: var(--accent);
+}
+@media (max-width: 620px) {
+  .template-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .template-preview {
+    height: clamp(120px, 40vw, 172px);
+  }
+}

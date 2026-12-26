@@ -181,7 +181,7 @@ test('copies editable objects between views and restores a validated backup', as
   const data = page.waitForEvent('download')
   await button(page, 'Export backup').click()
   const backup = JSON.parse(await readFile(await (await data).path(), 'utf8'))
-  const file = page.locator('input[type=file]')
+  const file = page.getByLabel('Import workspace backup', { exact: true })
   const importJson = async (data: unknown) =>
     file.setInputFiles({
       name: 'backup.olla.json',

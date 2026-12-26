@@ -13,3 +13,4 @@ playwright-report/
 .env.*
 pages-dist/
 *.olla.json
+*.olla-page.json

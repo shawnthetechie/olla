@@ -1,0 +1,16 @@
+{
+  "name": "Olla",
+  "short_name": "Olla",
+  "description": "Write notes, sketch ideas and draw diagrams on one page.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "olla-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "olla-512.png", "type": "image/png", "sizes": "512x512" },
+    { "src": "olla.svg", "type": "image/svg+xml", "sizes": "any" }
+  ]
+}
