@@ -2,6 +2,8 @@
 
 Write the brief, sketch a screen, and map the flow on the same page. Olla is an open source workspace built with Rust and SolidJS. Run one executable on your computer, host it for a team, or publish a browser-only version.
 
+**[Open Olla at olla.fyi](https://olla.fyi)**
+
 ![Olla showing an editable onboarding flow with connected shapes, a sticky note and handwritten annotations](docs/olla.png)
 
 ## Run Olla

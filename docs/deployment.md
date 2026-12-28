@@ -15,6 +15,8 @@ Browser limits apply. Clearing site data can erase work. Temporary work survives
 
 ## Static site and offline use
 
+The [hosted version of Olla](https://olla.fyi) saves work in your browser profile.
+
 The **Publish browser-only Olla** GitHub Actions workflow asks where to save edits. It builds the static app with either `browser` (default) or `temporary`. To build and test a temporary deployment locally, use the following commands after `npm ci` and `npx playwright install chromium`.
 
 ```sh
