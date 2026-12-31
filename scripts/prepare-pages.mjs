@@ -6,14 +6,16 @@ import { join } from 'node:path'
 const out = 'pages-dist'
 cpSync('static', out, { recursive: true })
 const entry = join(out, 'index.html')
+// Optional markup for one deployment, such as an analytics tag. Unset adds nothing.
+const extra = process.env.OLLA_PAGES_HEAD?.trim()
 writeFileSync(
   entry,
   readFileSync(entry, 'utf8').replace(
     '</head>',
-    `
+    () => `
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./olla-192.png">
-  </head>`,
+${extra ? '    ' + extra + '\n' : ''}  </head>`,
   ),
 )
 

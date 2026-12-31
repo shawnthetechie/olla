@@ -27,6 +27,8 @@ npm run check:pages
 
 Serve the contents of `pages-dist/` over HTTPS or localhost. Give this app its own origin. Workspace keys include the project path, but browser storage is shared by scripts on the same origin. Anyone with access to the browser profile can read local data. Changing the deployment setting does not migrate or clear existing work.
 
+To add your own markup to the page’s `<head>`, such as an analytics tag, set `OLLA_PAGES_HEAD` when you run `npm run build:pages`. It is empty by default. Scripts added this way can read workspaces saved in the browser, so pin third-party files with an `integrity` attribute. `npm run check:pages` rejects requests to other sites, so run it on a build without the variable.
+
 Wait until **Settings** shows **Ready to work offline** before disconnecting. On supported devices, use the browser menu to add Olla to your home screen. The service worker caches only the editor, fonts and icons, including views you have not opened yet. Edits remain in the selected storage area. A temporary session can be lost when the tab or installed app closes. Export important work before closing or clearing site data.
 
 After a deployment, close all tabs of the old app and reopen online to pick up the new offline bundle. Devices that remain offline can keep running the previous build and its storage policy. Host the Rust server separately to keep its policies independent. Rust deployments do not install the static site's service worker.
